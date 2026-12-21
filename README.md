@@ -23,4 +23,18 @@ Every push to `main` builds a new APK automatically (GitHub Actions). Installing
 - Home screen widget with today's steps, progress bar, distance, calories and streak
 - Settings: daily goal, height, weight, miles/km
 
+## Fit Journey
+
+Installing Mader Steps also adds a **Fit Journey** icon. It opens your Fit Journey site inside the app so it can:
+
+- pull your step counts into Fit Journey (steps calendar, step goal, step awards)
+- power the **Fit Journey today** home screen widget: steps, calories left, protein, water, supplements and today's workout
+- take quick taps from the widget (+8 oz water, supplements taken) and add them to Fit Journey
+
+The first time you open it, pick which Fit Journey is yours. Change it later in Mader Steps settings.
+
+Moving your data: in the Chrome version of Fit Journey go to Settings > Backup, then in the app version go to Settings > Restore and pick that file. The app version saves backups to your Downloads folder.
+
+Widget size: drag the widget's edges. A short widget shows one line of icons (tap 💧 or 💊 to log). Taller widgets show rows with progress bars and quick buttons. Choose which rows appear in Fit Journey > Settings > Home screen widget.
+
 Note: steps start counting from the moment you install. Steps taken before install can't be recovered.
