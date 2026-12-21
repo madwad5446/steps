@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mader Steps</string>
+    <string name="fit_name">Fit Journey</string>
+    <string name="fit_widget_desc">Today's steps, calories, water, supplements and exercise from Fit Journey</string>
 </resources>
