@@ -215,6 +215,12 @@ class MainActivity : Activity() {
             setPadding(px(10f), px(4f), px(4f), px(4f))
             setOnClickListener { openSettings() }
         }
+        val fit = text("🏋", 24f, Pal.TEAL).apply {
+            setPadding(px(10f), px(4f), px(6f), px(4f))
+            contentDescription = "Open Fit Journey"
+            setOnClickListener { startActivity(Intent(this@MainActivity, FitJourneyActivity::class.java)) }
+        }
+        header.addView(fit)
         header.addView(gear)
         root.addView(header)
         root.addView(text(
@@ -344,6 +350,14 @@ class MainActivity : Activity() {
         }
         box.addView(km, topMargin(14f))
         box.addView(text("Distance and calories are estimated from your height and weight.", 12f, Pal.FAINT), topMargin(10f))
+        box.addView(text("Fit Journey: " + (FitStore.url(this)?.removePrefix("https://")?.trimEnd('/') ?: "not chosen yet"), 13f, Pal.MUTED), topMargin(14f))
+        box.addView(Button(this).apply {
+            text = "Change Fit Journey link"
+            setOnClickListener {
+                FitStore.setUrl(this@MainActivity, null)
+                startActivity(Intent(this@MainActivity, FitJourneyActivity::class.java))
+            }
+        })
 
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Settings")
@@ -357,6 +371,7 @@ class MainActivity : Activity() {
                 Store.saveSettings(this, g, height, w, km.isChecked)
                 StepService.refresh(this)
                 StepsWidget.updateAll(this)
+                FitWidget.updateAll(this)
                 refresh()
             }
             .setNegativeButton("Cancel", null)

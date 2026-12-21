@@ -140,6 +140,7 @@ class StepService : Service(), SensorEventListener {
         }
         if (force || newDay || now - lastWidget >= 15000) {
             StepsWidget.updateAll(this)
+            FitWidget.updateAll(this)
             lastWidget = now
         } else if (!pending) {
             pending = true
