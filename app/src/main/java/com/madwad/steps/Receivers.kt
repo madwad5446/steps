@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -52,12 +53,13 @@ class StepsWidget : AppWidgetProvider() {
 
             val v: RemoteViews
             when {
-                w < 150 || h < 70 -> {
+                w < 150 || h < 50 -> {
                     v = RemoteViews(c.packageName, R.layout.widget_steps_small)
                     val big = if (steps >= 10000 && w < 110) String.format(Locale.US, "%.1fk", steps / 1000.0) else Store.fmt(steps)
                     v.setTextViewText(R.id.w_steps, big)
                     v.setTextViewTextSize(R.id.w_steps, TypedValue.COMPLEX_UNIT_SP, if (w < 90 || h < 60) 17f else 22f)
                     v.setTextViewText(R.id.w_goal, if (met) "✓ goal" else "of ${Store.fmt(goal)}")
+                    v.setViewVisibility(R.id.w_goal, if (h < 70) View.GONE else View.VISIBLE)
                     v.setProgressBar(R.id.w_bar, goal.coerceAtLeast(1), steps.coerceAtMost(goal), false)
                 }
                 h >= 150 && w >= 150 -> {
@@ -68,14 +70,25 @@ class StepsWidget : AppWidgetProvider() {
                     v.setTextViewText(R.id.w_sub, sub)
                     v.setTextViewTextSize(R.id.w_sub, TypedValue.COMPLEX_UNIT_SP, if (w >= 250) 14f else 12f)
                 }
+                h < 110 -> {
+                    // One row high: "TODAY" moves up beside the number so nothing gets cut off
+                    v = RemoteViews(c.packageName, R.layout.widget_steps_short)
+                    v.setTextViewText(R.id.w_label, if (met) "✓ TODAY" else "TODAY")
+                    v.setTextViewText(R.id.w_steps, Store.fmt(steps))
+                    v.setTextViewTextSize(R.id.w_steps, TypedValue.COMPLEX_UNIT_SP, if (h < 70) 20f else 24f)
+                    v.setTextViewText(R.id.w_goal, "/ ${Store.fmt(goal)}")
+                    v.setProgressBar(R.id.w_bar, goal.coerceAtLeast(1), steps.coerceAtMost(goal), false)
+                    v.setTextViewText(R.id.w_sub, sub)
+                    v.setViewVisibility(R.id.w_sub, if (h < 64) View.GONE else View.VISIBLE)
+                }
                 else -> {
                     v = RemoteViews(c.packageName, R.layout.widget_steps)
                     v.setTextViewText(R.id.w_label, if (met) "TODAY  ✓ GOAL MET" else "TODAY")
                     v.setTextViewText(R.id.w_steps, Store.fmt(steps))
                     // Bigger numbers as the widget gets taller or wider
                     val size = when {
-                        h >= 120 && w >= 250 -> 40f
-                        h >= 100 || w >= 300 -> 34f
+                        h >= 140 && w >= 250 -> 40f
+                        h >= 125 || w >= 300 -> 34f
                         else -> 28f
                     }
                     v.setTextViewTextSize(R.id.w_steps, TypedValue.COMPLEX_UNIT_SP, size)
