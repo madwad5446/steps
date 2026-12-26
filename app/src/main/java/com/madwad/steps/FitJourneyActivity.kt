@@ -177,7 +177,7 @@ class FitJourneyActivity : Activity() {
     // ---------- the bridge Fit Journey calls as window.MaderSteps ----------
 
     inner class Bridge(private val c: Context) {
-        @JavascriptInterface fun version(): Int = 1
+        @JavascriptInterface fun version(): Int = 2
 
         @JavascriptInterface fun getSteps(date: String): Int =
             runCatching { Store.steps(c, LocalDate.parse(date)) }.getOrDefault(0)
@@ -218,7 +218,17 @@ class FitJourneyActivity : Activity() {
         @JavascriptInterface fun pushSummary(json: String) {
             FitStore.setSummary(c, json)
             FitWidget.updateAll(c)
+            runCatching {
+                val j = JSONObject(json)
+                if (j.optBoolean("exDone") || j.optBoolean("fuckit") || j.optBoolean("rest")) Reminders.clear(c)
+                if (j.optBoolean("supp")) Reminders.clearVitamins(c)
+            }
         }
+
+        /** {"on":true,"t1":"18:00","t2":"20:00"} */
+        @JavascriptInterface fun setReminders(json: String) { Reminders.save(c, json) }
+
+        @JavascriptInterface fun getReminders(): String = Reminders.settingsJson(c)
 
         @JavascriptInterface fun getWidgetConfig(): String = FitStore.config(c).toString()
 

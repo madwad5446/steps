@@ -54,6 +54,8 @@ class StepService : Service(), SensorEventListener {
     override fun onCreate() {
         super.onCreate()
         createChannels(this)
+        Reminders.createChannel(this)
+        Reminders.schedule(this)
         try {
             val n = buildNotification(this)
             if (Build.VERSION.SDK_INT >= 34) {

@@ -57,6 +57,10 @@
                 android:resource="@xml/widget_fit" />
         </receiver>
 
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+
         <service
             android:name=".StepService"
             android:exported="false"

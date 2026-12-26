@@ -42,6 +42,7 @@ class FitWidget : AppWidgetProvider() {
                 s.put("supp", now)
                 FitStore.setSummary(context, s.toString())
                 FitStore.addPending(context, JSONObject().put("t", "supp").put("d", Store.today().toString()).put("v", now))
+                if (now) Reminders.clearVitamins(context)
                 updateAll(context)
             }
             else -> super.onReceive(context, intent)
