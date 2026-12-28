@@ -67,11 +67,13 @@ class MainActivity : Activity() {
         super.onResume()
         askPermissions()
         StepService.start(this)
+        StepService.listen(this)
         handler.post(ticker)
     }
 
     override fun onPause() {
         handler.removeCallbacks(ticker)
+        StepService.stopListening(this)
         super.onPause()
     }
 
@@ -96,6 +98,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         StepService.start(this)
+        StepService.listen(this)
         refresh()
     }
 
@@ -115,7 +118,7 @@ class MainActivity : Activity() {
                 )
             }
             !ignoringBattery() && !Store.batteryAsked(this) -> showBanner(
-                "For the live notification and widget to stay current, let Mader Steps run without battery limits.",
+                "For the widget to stay current while the app is closed, let Mader Steps run without battery limits.",
                 "Allow"
             ) {
                 Store.setBatteryAsked(this)

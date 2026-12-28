@@ -80,7 +80,13 @@ class FitJourneyActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 9)
         }
         StepService.start(this)
+        StepService.listen(this)
         if (::web.isInitialized) web.evaluateJavascript("window.fjResume && window.fjResume()", null)
+    }
+
+    override fun onPause() {
+        StepService.stopListening(this)
+        super.onPause()
     }
 
     private var asked = false

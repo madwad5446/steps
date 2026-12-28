@@ -5,189 +5,171 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
-import java.time.Duration
-import java.time.LocalDate
-import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
 /**
- * Listens to the phone's hardware step counter in the background and keeps
- * the notification and home screen widget up to date.
+ * No always-on notification. The phone's step counter chip keeps a running total
+ * on its own, so the app only needs to read it now and then:
+ *  - every ~15 minutes in the background (this job),
+ *  - live while the app is open,
+ *  - when the phone restarts or the app updates.
  */
-class StepService : Service(), SensorEventListener {
+class StepService : JobService() {
 
-    private var sm: SensorManager? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private var lastNotify = 0L
-    private var lastWidget = 0L
-    private var pending = false
-    private var shownDay: LocalDate = LocalDate.now()
-
-    private val midnight = object : Runnable {
-        override fun run() {
-            refresh(true)
-            handler.postDelayed(this, msUntilMidnight())
-        }
+    override fun onStartJob(params: JobParameters): Boolean {
+        sample(this) { jobFinished(params, false) }
+        return true
     }
 
-    private val flush = Runnable {
-        pending = false
-        refresh(true)
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        createChannels(this)
-        Reminders.createChannel(this)
-        Reminders.schedule(this)
-        try {
-            val n = buildNotification(this)
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
-            } else {
-                startForeground(ID, n)
-            }
-        } catch (e: Exception) {
-            stopSelf()
-            return
-        }
-        val manager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        sm = manager
-        val sensor = manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-        if (sensor != null) {
-            manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-        }
-        handler.postDelayed(midnight, msUntilMidnight())
-        running = true
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (running) {
-            try {
-                val n = buildNotification(this)
-                if (Build.VERSION.SDK_INT >= 34) {
-                    startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
-                } else {
-                    startForeground(ID, n)
-                }
-            } catch (e: Exception) {
-            }
-        }
-        if (intent?.action == ACTION_REFRESH) refresh(true)
-        return START_STICKY
-    }
-
-    override fun onDestroy() {
-        running = false
-        sm?.unregisterListener(this)
-        handler.removeCallbacksAndMessages(null)
-        super.onDestroy()
-    }
-
-    override fun onSensorChanged(event: SensorEvent) {
-        val value = event.values[0]
-        val last = Store.lastCounter(this)
-        val delta = when {
-            last < 0f -> 0                       // first reading ever
-            value < last -> value.roundToInt()   // phone restarted, counter reset to 0
-            else -> (value - last).roundToInt()
-        }
-        val total = Store.addSteps(this, delta, value)
-        checkGoal(total)
-        refresh(false)
-    }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-
-    private fun checkGoal(total: Int) {
-        val d = Store.today()
-        if (total >= Store.goal(this) && !Store.celebrated(this, d)) {
-            Store.setCelebrated(this, d)
-            val n = Notification.Builder(this, CH_GOAL)
-                .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Goal reached!")
-                .setContentText("You hit ${Store.fmt(Store.goal(this))} steps today. Streak: ${Store.currentStreak(this)} day(s).")
-                .setContentIntent(openApp(this))
-                .setAutoCancel(true)
-                .build()
-            nm(this).notify(GOAL_ID, n)
-        }
-    }
-
-    /** Updates the notification and widget, at most every few seconds unless forced. */
-    private fun refresh(force: Boolean) {
-        val now = SystemClock.elapsedRealtime()
-        val today = LocalDate.now()
-        val newDay = today != shownDay
-        shownDay = today
-        if (force || newDay || now - lastNotify >= 3000) {
-            nm(this).notify(ID, buildNotification(this))
-            lastNotify = now
-        }
-        if (force || newDay || now - lastWidget >= 15000) {
-            StepsWidget.updateAll(this)
-            FitWidget.updateAll(this)
-            lastWidget = now
-        } else if (!pending) {
-            pending = true
-            handler.postDelayed(flush, 15000)
-        }
-    }
-
-    private fun msUntilMidnight(): Long {
-        val now = LocalDateTime.now()
-        val next = now.toLocalDate().plusDays(1).atStartOfDay()
-        return Duration.between(now, next).toMillis() + 2000
-    }
+    override fun onStopJob(params: JobParameters): Boolean = true
 
     companion object {
-        const val ID = 1
+        private const val JOB_ID = 4201
+        private const val OLD_ID = 1
         const val GOAL_ID = 2
-        const val CH = "steps"
+        private const val OLD_CH = "steps"
         const val CH_GOAL = "goal"
-        const val ACTION_REFRESH = "com.madwad.steps.REFRESH"
 
-        @Volatile var running = false
+        private val main = Handler(Looper.getMainLooper())
+        private var live: SensorEventListener? = null
+        private var lastWidget = 0L
 
-        fun hasSensor(c: Context): Boolean =
-            (c.getSystemService(Context.SENSOR_SERVICE) as SensorManager)
-                .getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
+        fun hasSensor(c: Context): Boolean = sensor(c) != null
 
         fun hasPermission(c: Context): Boolean =
             Build.VERSION.SDK_INT < 29 ||
                 c.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
 
-        /** Starts counting if the phone allows it. Safe to call any time. */
+        private fun sm(c: Context) = c.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        private fun sensor(c: Context): Sensor? = sm(c).getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+
+        /** Sets up background checks and reads the counter now. Safe to call any time. */
         fun start(c: Context) {
+            nm(c).cancel(OLD_ID) // clear the old always-on notification if it is still showing
+            Reminders.createChannel(c)
+            Reminders.schedule(c)
             if (!hasSensor(c) || !hasPermission(c)) return
-            try {
-                c.startForegroundService(Intent(c, StepService::class.java))
-            } catch (e: Exception) {
-                // Android blocks starting from the background in some cases; the app will start it next time it opens.
+            schedule(c)
+            sample(c) {}
+        }
+
+        /** Re-reads the counter and redraws the widgets (after settings change, etc.). */
+        fun refresh(c: Context) {
+            updateWidgets(c)
+            if (hasSensor(c) && hasPermission(c)) sample(c) {}
+        }
+
+        private fun schedule(c: Context) {
+            val js = c.getSystemService(JobScheduler::class.java) ?: return
+            if (js.getPendingJob(JOB_ID) != null) return
+            val job = JobInfo.Builder(JOB_ID, ComponentName(c, StepService::class.java))
+                .setPeriodic(15 * 60 * 1000L)
+                .setPersisted(true)
+                .build()
+            try { js.schedule(job) } catch (e: Exception) { }
+        }
+
+        /** Turns a raw counter reading into steps for today. */
+        private fun record(c: Context, value: Float) {
+            val last = Store.lastCounter(c)
+            val delta = when {
+                last < 0f -> 0                       // first reading ever
+                value < last -> value.roundToInt()   // phone restarted, counter reset to 0
+                else -> (value - last).roundToInt()
+            }
+            val total = Store.addSteps(c, delta, value)
+            checkGoal(c, total)
+        }
+
+        /** Reads the counter once, then stops listening. */
+        fun sample(c: Context, done: () -> Unit) {
+            val app = c.applicationContext
+            val s = sensor(app)
+            if (s == null || !hasPermission(app)) { updateWidgets(app); done(); return }
+            val manager = sm(app)
+            var finished = false
+            lateinit var listener: SensorEventListener
+            val finish = Runnable {
+                if (!finished) {
+                    finished = true
+                    manager.unregisterListener(listener)
+                    updateWidgets(app)
+                    done()
+                }
+            }
+            listener = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    if (finished) return
+                    record(app, e.values[0])
+                    main.removeCallbacks(finish)
+                    finish.run()
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            if (manager.registerListener(listener, s, SensorManager.SENSOR_DELAY_NORMAL, main)) {
+                manager.flush(listener)
+                main.postDelayed(finish, 5000) // phone sitting still may send nothing; nothing missed then
+            } else {
+                finish.run()
             }
         }
 
-        fun refresh(c: Context) {
-            if (!running) { start(c); return }
-            try {
-                c.startService(Intent(c, StepService::class.java).setAction(ACTION_REFRESH))
-            } catch (e: Exception) {
+        /** Live counting while the app is on screen. */
+        fun listen(c: Context) {
+            val app = c.applicationContext
+            val s = sensor(app) ?: return
+            if (live != null || !hasPermission(app)) return
+            val l = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    record(app, e.values[0])
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastWidget > 15000) updateWidgets(app)
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            if (sm(app).registerListener(l, s, SensorManager.SENSOR_DELAY_UI, main)) live = l
+        }
+
+        fun stopListening(c: Context) {
+            live?.let { sm(c.applicationContext).unregisterListener(it) }
+            live = null
+            updateWidgets(c.applicationContext)
+        }
+
+        private fun updateWidgets(c: Context) {
+            lastWidget = SystemClock.elapsedRealtime()
+            StepsWidget.updateAll(c)
+            FitWidget.updateAll(c)
+        }
+
+        private fun checkGoal(c: Context, total: Int) {
+            val d = Store.today()
+            if (total >= Store.goal(c) && !Store.celebrated(c, d)) {
+                Store.setCelebrated(c, d)
+                val n = Notification.Builder(c, CH_GOAL)
+                    .setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle("Goal reached!")
+                    .setContentText("You hit ${Store.fmt(Store.goal(c))} steps today. Streak: ${Store.currentStreak(c)} day(s).")
+                    .setContentIntent(openApp(c))
+                    .setAutoCancel(true)
+                    .build()
+                try { nm(c).notify(GOAL_ID, n) } catch (e: Exception) { }
             }
         }
 
@@ -195,12 +177,8 @@ class StepService : Service(), SensorEventListener {
 
         fun createChannels(c: Context) {
             val m = nm(c)
-            m.createNotificationChannel(
-                NotificationChannel(CH, "Step counter", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Live step count"
-                    setShowBadge(false)
-                }
-            )
+            m.cancel(OLD_ID)
+            m.deleteNotificationChannel(OLD_CH)
             m.createNotificationChannel(
                 NotificationChannel(CH_GOAL, "Goal reached", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "A note when you hit your daily step goal"
@@ -213,22 +191,5 @@ class StepService : Service(), SensorEventListener {
             Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-
-        fun buildNotification(c: Context): Notification {
-            val steps = Store.steps(c)
-            val goal = Store.goal(c)
-            val pct = if (goal > 0) (steps * 100 / goal) else 0
-            return Notification.Builder(c, CH)
-                .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("${Store.fmt(steps)} steps  ·  $pct%")
-                .setContentText("${Store.distanceText(c, steps)}  ·  ${Store.fmt(Store.calories(c, steps))} cal  ·  goal ${Store.fmt(goal)}")
-                .setProgress(goal, steps.coerceAtMost(goal), false)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setShowWhen(false)
-                .setCategory(Notification.CATEGORY_STATUS)
-                .setContentIntent(openApp(c))
-                .build()
-        }
     }
 }
