@@ -183,7 +183,7 @@ class FitJourneyActivity : Activity() {
     // ---------- the bridge Fit Journey calls as window.MaderSteps ----------
 
     inner class Bridge(private val c: Context) {
-        @JavascriptInterface fun version(): Int = 2
+        @JavascriptInterface fun version(): Int = 3
 
         @JavascriptInterface fun getSteps(date: String): Int =
             runCatching { Store.steps(c, LocalDate.parse(date)) }.getOrDefault(0)
@@ -224,17 +224,24 @@ class FitJourneyActivity : Activity() {
         @JavascriptInterface fun pushSummary(json: String) {
             FitStore.setSummary(c, json)
             FitWidget.updateAll(c)
-            runCatching {
-                val j = JSONObject(json)
-                if (j.optBoolean("exDone") || j.optBoolean("fuckit") || j.optBoolean("rest")) Reminders.clear(c)
-                if (j.optBoolean("supp")) Reminders.clearVitamins(c)
-            }
+            runCatching { Reminders.clearDone(c, JSONObject(json)) }
         }
 
         /** {"on":true,"t1":"18:00","t2":"20:00"} */
         @JavascriptInterface fun setReminders(json: String) { Reminders.save(c, json) }
 
         @JavascriptInterface fun getReminders(): String = Reminders.settingsJson(c)
+
+        /** Full notification setup: {"on":true,"list":[...]} */
+        @JavascriptInterface fun setNotifications(json: String) { Reminders.saveAll(c, json) }
+
+        @JavascriptInterface fun getNotifications(): String = Reminders.settingsJson(c)
+
+        /** Sends one notification now so the user can see how it looks. */
+        @JavascriptInterface fun testNotification(json: String) { Reminders.test(c, json) }
+
+        @JavascriptInterface fun notificationsAllowed(): Boolean =
+            c.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
 
         @JavascriptInterface fun getWidgetConfig(): String = FitStore.config(c).toString()
 
