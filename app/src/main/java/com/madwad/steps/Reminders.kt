@@ -15,7 +15,8 @@ import java.util.Calendar
 /**
  * Fit Journey notifications, set up by the user in Fit Journey settings.
  *
- * Stored as JSON: {"on":true,"list":[{"id","on","topic","title","msg","time":"HH:MM","days":[Sun..Sat]}]}
+ * Stored as JSON with a master "on" switch and a "list" of notifications; each has
+ * id, on, topic, title, msg, time (HH:MM) and days (seven true/false values, Sunday first).
  * Each topic only sends when that thing still isn't done today (except "always").
  * Topics: exercise, vitamins, water, steps, food, weighin, always.
  * Messages can include {plan} {steps} {stepsLeft} {water} {waterLeft}.
